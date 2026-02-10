@@ -222,62 +222,91 @@ def process_cards(dialogue_list, vocab_list, dictionary):
 def main():
     config = load_config()
     
-    if config['CANVAS_TOKEN'] == "YOUR_CANVAS_TOKEN_HERE":
-        logging.warning("Canvas Token not set. Using local PDF for testing.")
-        pdfs = ["Dialogue and vocabulary 2-4-2.pdf"] 
-        if not os.path.exists(pdfs[0]):
-             logging.error("No local test file found.")
-             return
-        canvas = None
-    else:
-        try:
-            canvas = CanvasClient(config['CANVAS_URL'], config['CANVAS_TOKEN'], config['COURSE_ID'])
-            # Logic to get PDFs...
-            pdfs = ["Dialogue and vocabulary 2-4-2.pdf"] # Forced for now until we enable download again
-        except Exception as e:
-            logging.error(f"Canvas error: {e}")
+    # Check for Cookie
+    session_cookie = config.get('CANVAS_SESSION_COOKIE', '')
+    if session_cookie == "YOUR_SESSION_COOKIE_HERE" or not session_cookie:
+        logging.warning("No Session Cookie provided. Please update config.json.")
+        # Fallback to local test or exit
+        # For now, let's allow running if local files exist in input_pdfs
+        input_dir = "input_pdfs"
+        if not os.path.exists(input_dir): os.makedirs(input_dir)
+        pdfs = [os.path.join(input_dir, f) for f in os.listdir(input_dir) if f.endswith('.pdf')]
+        
+        if not pdfs:
+            logging.error("No cookie and no local input PDFs found.")
             return
+        scraper = None
+    else:
+        from canvas_scraper import CanvasScraper
+        scraper = CanvasScraper(config['CANVAS_URL'], session_cookie, config['COURSE_ID'])
+        
+        # Determine Week Number
+        # Logic: Calculate current week in semester? Or just look for "Week X" matching today's date range?
+        # User said "every Tuesday ... for the new week".
+        # Let's assume the module name matches "Week X".
+        # We can try to find the LATEST module that has "Week" in it.
+        # Or just pass None to find all matching "Dialogue..."?
+        # Let's try to find potential PDFs from scraper
+        
+        logging.info("Scraping Canvas modules...")
+        # Finding all "Dialogue and vocabulary" PDFs
+        pdf_links = scraper.find_weekly_pdf(week_number=None) 
+        
+        if not pdf_links:
+            logging.info("No matching PDFs found on Canvas.")
+            return
+
+        download_dir = "downloads"
+        pdfs = []
+        for item in pdf_links:
+            # Check if we already processed this file?
+            # Ideally we have a database/log. For now, overwrite.
+            path = scraper.download_file(item['url'], item['name'], download_dir)
+            if path:
+                pdfs.append(path)
 
     dictionary = RemoteDictionary()
     anki = AnkiGenerator(config['ANKI_DECK_NAME'], config['ANKI_MODEL_NAME'])
-
-    download_dir = "downloads"
     media_files = []
     
     for pdf_path in pdfs:
         logging.info(f"Processing {pdf_path}...")
         
-        dialogue_entries = extract_dialogue_and_translation(pdf_path)
-        vocab_entries = extract_vocabulary(pdf_path)
-        
-        logging.info(f"Found {len(dialogue_entries)} dialogue lines and {len(vocab_entries)} vocab words.")
-        
-        cards_data = process_cards(dialogue_entries, vocab_entries, dictionary)
-        
-        # DEBUG: Print first 3 cards
-        for i, card in enumerate(cards_data[:3]):
-             logging.info(f"Card {i+1}: {card}")
-             
-        for card in cards_data:
-            anki.add_note(
-                card['hanzi'],
-                card['pinyin'],
-                card['meaning'],
-                card['audio'],
-                card['sentence'],
-                card['sentence_audio'],
-                card['radical'],
-                card['wikilink']
-            )
-            if card['audio']: media_files.append(card['audio'])
-            if card['sentence_audio']: media_files.append(card['sentence_audio'])
+        try:
+            dialogue_entries = extract_dialogue_and_translation(pdf_path)
+            vocab_entries = extract_vocabulary(pdf_path)
+            
+            logging.info(f"Found {len(dialogue_entries)} dialogue lines and {len(vocab_entries)} vocab words.")
+            
+            cards_data = process_cards(dialogue_entries, vocab_entries, dictionary)
+            
+            for card in cards_data:
+                anki.add_note(
+                    card['hanzi'],
+                    card['pinyin'],
+                    card['meaning'],
+                    card['audio'],
+                    card['sentence'],
+                    card['sentence_audio'],
+                    card['radical'],
+                    card['wikilink']
+                )
+                if card['audio']: media_files.append(card['audio'])
+                if card['sentence_audio']: media_files.append(card['sentence_audio'])
                 
+        except Exception as e:
+            logging.error(f"Failed to process {pdf_path}: {e}")
+            continue
+
     output_file = os.path.join(config['OUTPUT_DIR'], f"{config['ANKI_DECK_NAME']}.apkg")
     if not os.path.exists(config['OUTPUT_DIR']):
         os.makedirs(config['OUTPUT_DIR'])
         
-    anki.save_package(output_file, media_files)
-    logging.info(f"Deck saved to {output_file}")
+    if media_files:
+        anki.save_package(output_file, media_files)
+        logging.info(f"Deck saved to {output_file}")
+    else:
+        logging.info("No media/cards generated.")
 
 if __name__ == "__main__":
     main()
