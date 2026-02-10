@@ -305,6 +305,20 @@ def main():
     if media_files:
         anki.save_package(output_file, media_files)
         logging.info(f"Deck saved to {output_file}")
+        
+        # Auto Import to Anki
+        if config.get('AUTO_IMPORT', False):
+            logging.info("Attempting to import to Anki...")
+            from anki_connect import AnkiConnect
+            anki_connect = AnkiConnect(config.get('ANKI_CONNECT_URL', "http://localhost:8765"))
+            
+            # importPackage requires absolute path
+            abs_path = os.path.abspath(output_file)
+            result = anki_connect.import_package(abs_path)
+            if result:
+                logging.info("Successfully imported to Anki!")
+            else:
+                logging.warning("Import failed. Make sure Anki is running with AnkiConnect installed.")
     else:
         logging.info("No media/cards generated.")
 
