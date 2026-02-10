@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+*.apkg
+downloads/
+cache/
+.env
+config.json
+input_pdfs/
+processed_pdfs/
+*.pdf

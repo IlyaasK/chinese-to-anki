@@ -1,0 +1,11 @@
+hanzipy
+canvasapi
+genanki
+gTTS
+pypinyin
+requests
+pdfplumber
+beautifulsoup4
+lxml
+schedule
+python-dotenv
